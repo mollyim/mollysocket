@@ -15,6 +15,7 @@ use jwt_simple::{
 };
 use lazy_static::lazy_static;
 use openssl::{
+    bn::BigNumRef,
     ec::{EcGroup, EcKey},
     nid::Nid,
 };
@@ -155,7 +156,11 @@ Generate a new VAPID key.
 */
 pub fn gen_vapid_key() -> String {
     let key = EcKey::generate(&EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap());
-    URL_SAFE_NO_PAD.encode(key.unwrap().private_key().to_vec())
+    encode_vapid_private_key(key.unwrap().private_key())
+}
+
+fn encode_vapid_private_key(private_key: &BigNumRef) -> String {
+    URL_SAFE_NO_PAD.encode(private_key.to_vec_padded(32).unwrap())
 }
 
 #[cfg(test)]
@@ -166,6 +171,17 @@ mod tests {
     const TEST_PRIVKEY: &str = "DSqYuWchrB6yIMYJtidvqANeRQic4uWy34afzZRsZnI";
     const TEST_PUBKEY: &str =
         "BOniQ9xHBPNY9gnQW4o-16vHqOb40pEIMifyUdFsxAgyzVkFMguxw0QrdbZcq8hRjN2zpeInRvKVPlkzABvuTnI";
+
+    #[test]
+    fn test_short_private_scalar_is_padded_and_loadable() {
+        let mut expected = [0; 32];
+        expected[29..].copy_from_slice(&[0x01, 0x23, 0x45]);
+        let scalar = openssl::bn::BigNum::from_slice(&expected[29..]).unwrap();
+        let encoded = encode_vapid_private_key(&scalar);
+
+        assert_eq!(URL_SAFE_NO_PAD.decode(&encoded).unwrap(), expected);
+        assert!(get_signer(&encoded).is_ok());
+    }
 
     /**
     Test [get_signer] returns the right public key.
