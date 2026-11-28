@@ -1,5 +1,6 @@
 use crate::{
     db::Connection,
+    push::{same_registration, PushTarget},
     server::{DB, KILL_VEC, METRICS, NEW_CO_TX},
     ws::{SignalWebSocket, SignalWebSocketError},
 };
@@ -37,6 +38,12 @@ pub async fn run() {
 
 pub async fn gen_new_loops(rx: UnboundedReceiver<Connection>) {
     rx.for_each_concurrent(None, |mut co| async move {
+        let Ok(current) = DB.get(&co.uuid) else {
+            return;
+        };
+        if current.forbidden || !same_registration(&co, &current) {
+            return;
+        }
         kill(&co.uuid).await;
         connection_loop(&mut co).await;
     })
@@ -51,14 +58,11 @@ async fn connection_loop(co: &mut Connection) {
             return;
         }
         log::info!("Starting connection for {}", &co.uuid);
-        let mut socket =
-            match SignalWebSocket::new(&co.uuid, co.device_id, &co.password, &co.endpoint) {
-                Ok(s) => s,
-                Err(e) => {
-                    log::info!("An error occurred for {}: {}", co.uuid, e);
-                    return;
-                }
-            };
+        if let Err(error) = PushTarget::from_connection(co) {
+            log::error!("Invalid stored push target for {}: {error}", co.uuid);
+            return;
+        }
+        let mut socket = SignalWebSocket::new(co.clone());
         let metrics_future = set_metrics(&mut socket);
         // Add the channel to kill the connection if needed
         let (kill_tx, mut kill_rx) = mpsc::unbounded();
@@ -73,7 +77,7 @@ async fn connection_loop(co: &mut Connection) {
         let mut stop_loop = false;
         // loop connection
         select!(
-            res = socket.connection_loop().fuse() => handle_connection_closed(res, co),
+            res = socket.connection_loop().fuse() => stop_loop = handle_connection_closed(res, co),
             _ = metrics_future.fuse() => log::warn!("[{}] One of the metrics channel has been closed.", co.uuid),
             _ = kill_rx.next().fuse() => {
                 log::info!("[{}] Connection killed", co.uuid);
@@ -122,7 +126,7 @@ fn set_metrics(socket: &mut SignalWebSocket) -> impl Future<Output = ()> {
     }
 }
 
-fn handle_connection_closed(res: Result<()>, co: &mut Connection) {
+fn handle_connection_closed(res: Result<()>, co: &mut Connection) -> bool {
     log::debug!("Connection closed.");
 
     match res {
@@ -132,11 +136,22 @@ fn handle_connection_closed(res: Result<()>, co: &mut Connection) {
                 error.downcast_ref::<SignalWebSocketError>()
             {
                 log::info!("Disabling connection for {}", &co.uuid);
-                co.forbidden = true;
-                let _ = DB.add(co);
+                match DB.mark_forbidden(co) {
+                    Ok(true) => {
+                        co.forbidden = true;
+                        log::info!("Disabled current registration for {}", co.uuid);
+                        return false;
+                    }
+                    Ok(false) => {
+                        log::debug!("Registration changed before disabling {}", co.uuid);
+                        return true;
+                    }
+                    Err(error) => log::warn!("Could not disable registration {}: {error}", co.uuid),
+                }
             }
         }
     }
+    false
 }
 
 async fn kill(uuid: &str) {

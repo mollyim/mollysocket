@@ -11,7 +11,7 @@ mod metrics;
 mod web;
 
 lazy_static! {
-    static ref DB: MollySocketDb = MollySocketDb::new().unwrap();
+    pub(crate) static ref DB: MollySocketDb = MollySocketDb::new().unwrap();
     static ref METRICS: Metrics = Metrics::new().unwrap();
     /**
     Vec of [connections::KillLoopRef].
