@@ -1,6 +1,6 @@
+use crate::db::Connection;
 use eyre::Result;
 use rocket::serde::json::json;
-use url::Url;
 
 pub mod post_allowed;
 
@@ -13,8 +13,8 @@ pub fn anonymize_url(url_in: &str) -> String {
     mut_url.into()
 }
 
-pub async fn ping(url: Url) -> Result<reqwest::Response> {
-    let res = post_allowed::post_allowed(url, &json!({"test":true}), Some("test")).await?;
+pub async fn ping(connection: &Connection) -> Result<reqwest::Response> {
+    let res = post_allowed::post_allowed(connection, &json!({"test":true}), Some("test")).await?;
     res.error_for_status_ref()?;
     Ok(res)
 }

@@ -41,6 +41,8 @@ For beginners, you can use a free service like ntfy.sh (do consider donating if 
 
 MollySocket exposes a web server so that Molly can send the information it needs to operate. You must configure TLS with a reverse proxy in front of MollySocket. Molly can only connect to the server over HTTPS.
 
+The `POST /` registration JSON provisionally accepts two optional fields together: the Web Push `p256dh` public key and `auth` secret, both in unpadded base64url. Send both again when rotating keys, even when the endpoint URL stays the same. Once a registration has keys, a request without them cannot replace it. Current clients that omit both fields can still register and use legacy pushes. Android enrollment must be updated to collect, send, and rotate the subscription keys before those clients can use encrypted pushes.
+
 It is possible to use MollySocket without the web server, but you will have to manually register the information MollySocket needs: see the **Air Gapped** mode on Android settings.
 
 ## Configuration

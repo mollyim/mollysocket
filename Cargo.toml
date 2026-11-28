@@ -48,6 +48,13 @@ qrcodegen = "1.8.0"
 base64 = "0.22.1"
 openssl = "0.10.75"
 jwt-simple = { version = "0.12.14", default-features = false, features = ["pure-rust"] }
+web-push-native = { version = "=0.5.0", default-features = false }
+
+[dev-dependencies]
+ece-native = "=0.5.0"
+hkdf = "=0.13.0"
+sha2 = "=0.11.0"
+tokio = { version = "1", features = ["net", "io-util", "time"] }
 
 # [build-dependencies]
 # prost-build = { version = "0.12" }

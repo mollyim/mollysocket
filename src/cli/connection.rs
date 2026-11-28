@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use crate::{
     config, db,
     utils::{self, anonymize_url},
@@ -7,7 +5,6 @@ use crate::{
 use clap::Subcommand;
 use lazy_static::lazy_static;
 use regex::Regex;
-use url::Url;
 
 #[derive(Subcommand)]
 pub enum ConnectionCommand {
@@ -70,13 +67,24 @@ async fn add(uuid: &str, device_id: &u32, password: &str, endpoint: &str) {
         println!("Endpoint invalid or forbidden: {}", endpoint);
         return;
     }
-    let _ = db::MollySocketDb::new().unwrap().add(&db::Connection::new(
+    let co = db::Connection::new(
         uuid.to_string(),
         *device_id,
         password.to_string(),
         endpoint.to_string(),
-    ));
-    if let Err(e) = utils::ping(Url::from_str(endpoint).unwrap()).await {
+    );
+    let db = match db::MollySocketDb::new() {
+        Ok(db) => db,
+        Err(error) => {
+            eprintln!("Could not open connection database: {error}");
+            return;
+        }
+    };
+    if let Err(error) = db.add(&co) {
+        eprintln!("Could not add connection: {error}");
+        return;
+    }
+    if let Err(e) = utils::ping(&co).await {
         log::warn!("Could not ping the new connection (uuid={}): {e:?}", uuid);
     }
     println!("Connection for {} added.", uuid);
@@ -124,7 +132,7 @@ async fn ping(uuid: &str) {
             return;
         }
     };
-    let url = url::Url::parse(&connection.endpoint).unwrap();
-    // We unwrap to catch some config errors
-    utils::ping(url).await.unwrap();
+    if let Err(error) = utils::ping(&connection).await {
+        eprintln!("Could not ping connection: {error}");
+    }
 }

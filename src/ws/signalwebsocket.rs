@@ -21,7 +21,7 @@ use super::{
         WebSocketResponseMessage,
     },
 };
-use crate::{config, utils::post_allowed::post_allowed};
+use crate::{config, db::Connection, utils::post_allowed::post_allowed};
 
 /// Time between 2 regular push notifications
 ///
@@ -75,7 +75,7 @@ impl std::error::Error for Error {}
 #[derive(Debug)]
 pub struct SignalWebSocket {
     creds: String,
-    push_endpoint: url::Url,
+    expected_registration: Connection,
     pub channels: Channels,
     push_instant: Arc<Mutex<Instant>>,
     last_keepalive: Arc<Mutex<Instant>>,
@@ -120,22 +120,22 @@ impl WebSocketConnection for SignalWebSocket {
 }
 
 impl SignalWebSocket {
-    pub fn new<'a, 'b: 'a>(
-        uuid: &str,
-        device_id: u32,
-        password: &str,
-        push_endpoint: &str,
-    ) -> Result<Self> {
-        let push_endpoint = url::Url::parse(&push_endpoint)?;
-        Ok(Self {
-            creds: format!("{}.{}:{}", uuid, device_id, password),
-            push_endpoint,
+    pub fn new(expected_registration: Connection) -> Self {
+        let creds = format!(
+            "{}.{}:{}",
+            expected_registration.uuid,
+            expected_registration.device_id,
+            expected_registration.password
+        );
+        Self {
+            creds,
+            expected_registration,
             channels: Channels::none(),
             push_instant: Arc::new(Mutex::new(
                 Instant::now().checked_sub(PUSH_TIMEOUT).unwrap(),
             )),
             last_keepalive: Arc::new(Mutex::new(Instant::now())),
-        })
+        }
     }
 
     pub async fn connection_loop(&mut self) -> Result<()> {
@@ -291,8 +291,12 @@ impl SignalWebSocket {
             *instant = Instant::now();
         }
 
-        let url = self.push_endpoint.clone();
-        let res = post_allowed(url, &json!({"urgent": true}), Some("mollysocket")).await;
+        let res = post_allowed(
+            &self.expected_registration,
+            &json!({"urgent": true}),
+            Some("mollysocket"),
+        )
+        .await;
         if let Some(tx) = &self.channels.on_push_tx {
             let _ = tx.unbounded_send(1);
         }
@@ -322,8 +326,12 @@ impl SignalWebSocket {
                 .checked_sub(PUSH_TIMEOUT)
                 .unwrap_or(Instant::now());
         }
-        let url = self.push_endpoint.clone();
-        let res = post_allowed(url, &json!({"code": 4409}), Some("4409")).await;
+        let res = post_allowed(
+            &self.expected_registration,
+            &json!({"code": 4409}),
+            Some("4409"),
+        )
+        .await;
         log::trace!("{:?}", res);
         self.assert_push_response(res)
     }
